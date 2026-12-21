@@ -1,0 +1,68 @@
+-- Chapter 6: Star schema
+-- Facts we measure, dimensions we slice by
+
+USE ROLE ACCOUNTADMIN;
+USE WAREHOUSE HICHAM_ERRIHANI_WH;
+USE SCHEMA HICHAM_ERRIHANI_DB.MARTS;
+
+SELECT TO_NUMBER(TO_CHAR(d, 'YYYYMMDD')) AS date_key,
+       d AS full_date, YEAR(d) AS year, QUARTER(d) AS quarter,
+       MONTH(d) AS month, MONTHNAME(d) AS month_name,
+       DAYNAME(d) AS day_name, DAYOFWEEKISO(d) IN (6, 7) AS is_weekend
+FROM (SELECT DATEADD(DAY, ROW_NUMBER() OVER (ORDER BY SEQ4()) - 1, '2025-01-01'::DATE) AS d
+      FROM TABLE(GENERATOR(ROWCOUNT => 731)));
+
+SELECT CURRENT_ROLE(), CURRENT_SECONDARY_ROLES(), CURRENT_DATABASE(), CURRENT_SCHEMA();
+
+USE ROLE ACCOUNTADMIN;
+USE WAREHOUSE HICHAM_ERRIHANI_WH;
+USE SCHEMA HICHAM_ERRIHANI_DB.MARTS;
+
+USE ROLE ACCOUNTADMIN;
+GRANT CREATE TABLE ON SCHEMA HICHAM_ERRIHANI_DB.MARTS TO ROLE ACCOUNTADMIN;
+
+CREATE OR REPLACE TABLE HICHAM_ERRIHANI_DB.MARTS.DIM_DATE AS
+SELECT TO_NUMBER(TO_CHAR(d, 'YYYYMMDD')) AS date_key,
+       d AS full_date, YEAR(d) AS year, QUARTER(d) AS quarter,
+       MONTH(d) AS month, MONTHNAME(d) AS month_name,
+       DAYNAME(d) AS day_name, DAYOFWEEKISO(d) IN (6, 7) AS is_weekend
+FROM (SELECT DATEADD(DAY, ROW_NUMBER() OVER (ORDER BY SEQ4()) - 1, '2025-01-01'::DATE) AS d
+      FROM TABLE(GENERATOR(ROWCOUNT => 731)));
+
+SELECT * FROM HICHAM_ERRIHANI_DB.MARTS.DIM_DATE
+WHERE full_date BETWEEN '2026-11-01' AND '2026-11-07';
+
+-- 3. Fact table: one row per order line
+CREATE OR REPLACE TABLE HICHAM_ERRIHANI_DB.MARTS.FACT_SALES AS
+SELECT i.order_item_id, i.order_id,
+       TO_NUMBER(TO_CHAR(o.order_date, 'YYYYMMDD')) AS date_key,
+       o.customer_id, i.product_id, o.order_ts, o.status, o.payment_method,
+       i.quantity, i.unit_price, i.discount_pct, i.line_amount
+FROM HICHAM_ERRIHANI_DB.CLEAN.ORDER_ITEMS i
+JOIN HICHAM_ERRIHANI_DB.CLEAN.ORDERS o ON o.order_id = i.order_id;
+
+SELECT * FROM HICHAM_ERRIHANI_DB.MARTS.FACT_SALES LIMIT 10;
+
+SELECT COUNT(*) AS fact_rows, COUNT(DISTINCT order_id) AS orders,
+       SUM(line_amount) AS gross_revenue
+FROM HICHAM_ERRIHANI_DB.MARTS.FACT_SALES;
+
+
+SHOW TABLES IN SCHEMA HICHAM_ERRIHANI_DB.MARTS;
+
+CREATE OR REPLACE TABLE HICHAM_ERRIHANI_DB.MARTS.DIM_PRODUCT AS
+SELECT product_id, product_name, category, brand, unit_price
+FROM HICHAM_ERRIHANI_DB.CLEAN.PRODUCTS;
+
+GRANT SELECT ON ALL TABLES IN SCHEMA HICHAM_ERRIHANI_DB.MARTS TO ROLE ACCOUNTADMIN;
+
+SELECT p.category, d.day_name,
+       COUNT(DISTINCT f.order_id) AS orders,
+       SUM(f.quantity) AS units,
+       SUM(f.line_amount) AS revenue
+FROM HICHAM_ERRIHANI_DB.MARTS.FACT_SALES f
+JOIN HICHAM_ERRIHANI_DB.MARTS.DIM_PRODUCT p ON p.product_id = f.product_id
+JOIN HICHAM_ERRIHANI_DB.MARTS.DIM_DATE d ON d.date_key = f.date_key
+WHERE f.status <> 'CANCELLED'
+GROUP BY p.category, d.day_name
+ORDER BY revenue DESC;
