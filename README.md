@@ -1,4 +1,4 @@
-# ❄️ Snowflake End-to-End Data Pipeline — Namaste Mart
+# ❄️ Snowflake End-to-End Data Pipeline — 
 
 **A production-style Snowflake data engineering project: from raw CSV/JSON files to a trustworthy, query-ready star schema — fully automated, tested, secured, and documented.**
 
